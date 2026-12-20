@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ফাইল প্রিন্ট</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--tx:#1b1f23;--pr:#0a7d4f;--bd:#d8dee4}
+@media(prefers-color-scheme:dark){:root{--bg:#14181c;--card:#1e242a;--tx:#eef1f4;--bd:#38414a}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans Bengali",sans-serif;background:var(--bg);color:var(--tx)}
+.w{max-width:960px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:12px}
+h1{font-size:22px;margin:0 0 12px}
+button,select,input{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+button{cursor:pointer}button.p{background:var(--pr);color:#fff;border-color:var(--pr);font-weight:600}
+input[type=checkbox]{width:auto;padding:0}label{margin-right:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.it{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;margin-bottom:6px;cursor:pointer}
+.it.on{border-color:var(--pr);background:rgba(10,125,79,.12)}
+#prev canvas,#prev img{max-width:100%;border:1px solid var(--bd);margin:6px 0;background:#fff}
+#sheet{display:none}
+@media print{
+ @page{size:A4;margin:0}
+ body>*:not(#sheet){display:none!important}
+ body{background:#fff}
+ #sheet{display:block}
+ .pg{width:210mm;height:296mm;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6mm;page-break-after:always;overflow:hidden}
+ .pg img.f{max-width:196mm;max-height:283mm}
+ .pg img.c{width:86mm;border:.2mm solid #999}
+}
+</style></head><body>
+
+<!-- CUSTOMER -->
+<div id="cust" class="w">
+ <div class="card"><h1>📄 আপনার ফাইল পাঠান</h1>
+  <div class="row"><input id="cn" placeholder="আপনার নাম / মোবাইল (ঐচ্ছিক)" style="flex:1"></div>
+  <div class="row"><input id="cf" type="file" accept="image/*,application/pdf" multiple></div>
+  <div class="row"><button class="p" id="send">পাঠান</button></div>
+  <div id="cs"></div>
+ </div>
+ <p style="opacity:.7;font-size:14px">NID কার্ড, ছবি বা PDF দিন। দোকানদার প্রিন্ট করে দেবেন।</p>
+</div>
+
+<!-- SHOP -->
+<div id="shop" class="w" hidden>
+ <div class="card"><h1>🖨️ দোকানের প্রিন্ট প্যানেল</h1>
+  <div class="row"><input id="pin" type="password" placeholder="PIN" style="width:110px"><button id="ref">রিফ্রেশ</button><button id="qr">QR কোড</button></div>
+  <div id="list"></div>
+ </div>
+ <div class="card">
+  <div class="row">
+   <label><input type="checkbox" id="oc" checked> অটো ক্রপ</label>
+   <label><input type="checkbox" id="oe" checked> অটো এনহান্স</label>
+   <label><input type="checkbox" id="ob"> সাদা-কালো</label>
+   <select id="lay"><option value="f">পুরো পাতা (A4)</option><option value="c">ID কার্ড সাইজ (এক পাতায় একসাথে)</option></select>
+  </div>
+  <div class="row"><button class="p" id="go">🖨️ প্রিন্ট</button><button id="del">🗑️ সিলেক্ট করাগুলো ডিলিট</button><span id="ss"></span></div>
+  <div id="prev"></div>
+ </div>
+ <div class="card" id="qbox" hidden><div id="qc"></div><p>এই QR দোকানে লাগান। কাস্টমার স্ক্যান করলে আপলোড পেজ খুলবে।</p><button onclick="window.print()">QR প্রিন্ট</button></div>
+</div>
+<div id="sheet"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const API="PASTE_APPS_SCRIPT_WEB_APP_URL_HERE";
+const $=id=>document.getElementById(id);
+const isShop=location.hash==="#shop";
+$("cust").hidden=isShop;$("shop").hidden=!isShop;
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+/* ---------- Customer ---------- */
+function fileToImg(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=u;});}
+async function prep(file){
+  if(file.type==="application/pdf"){return {mime:file.type,fname:file.name,data:await b64(file)};}
+  const img=await fileToImg(file),s=Math.min(1,2400/Math.max(img.width,img.height));
+  const c=document.createElement("canvas");c.width=img.width*s;c.height=img.height*s;
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return {mime:"image/jpeg",fname:file.name.replace(/\.\w+$/,"")+".jpg",data:c.toDataURL("image/jpeg",.92).split(",")[1]};
+}
+function b64(f){return new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result.split(",")[1]);x.readAsDataURL(f);});}
+$("send").onclick=async()=>{
+  const fs=[...$("cf").files];if(!fs.length){$("cs").textContent="আগে ফাইল বাছাই করুন";return;}
+  $("send").disabled=true;let n=0;
+  for(const f of fs){
+    $("cs").textContent=`পাঠানো হচ্ছে ${n+1}/${fs.length}...`;
+    try{
+      const p=await prep(f);p.name=$("cn").value;
+      const r=await (await fetch(API,{method:"POST",body:JSON.stringify(p)})).json();
+      if(r.ok)n++;
+    }catch(e){}
+  }
+  $("cs").textContent=n===fs.length?"✅ পাঠানো হয়েছে! দোকানদারকে জানান।":`⚠️ ${n}/${fs.length} পাঠানো গেছে, আবার চেষ্টা করুন`;
+  $("send").disabled=false;
+};
+
+/* ---------- Shop ---------- */
+let files=[],sel=new Set();
+$("pin").value=localStorage.getItem("pin")||"";
+const api=(q)=>fetch(API+"?pin="+encodeURIComponent($("pin").value)+"&"+q).then(r=>r.json());
+async function refresh(){
+  localStorage.setItem("pin",$("pin").value);
+  const r=await api("action=list");
+  if(!r.ok){$("list").textContent=r.error==="pin"?"PIN ভুল":"সমস্যা হয়েছে";return;}
+  files=r.files;draw();
+}
+function draw(){
+  $("list").innerHTML="";
+  if(!files.length){$("list").textContent="কোনো ফাইল নেই";return;}
+  files.forEach(f=>{
+    const d=document.createElement("div");d.className="it"+(sel.has(f.id)?" on":"");
+    const t=new Date(f.t).toLocaleTimeString("bn-BD",{hour:"2-digit",minute:"2-digit"});
+    const a=document.createElement("span");a.textContent=f.name;
+    const b=document.createElement("span");b.textContent=t;
+    d.append(a,b);
+    d.onclick=()=>{sel.has(f.id)?sel.delete(f.id):sel.add(f.id);draw();build();};
+    $("list").append(d);
+  });
+}
+$("ref").onclick=refresh;
+setInterval(()=>{if(isShop&&$("pin").value)refresh();},10000);
+if(isShop&&$("pin").value)refresh();
+
+/* image processing */
+function px(d,w,i,j){const k=(j*w+i)*4;return [d[k],d[k+1],d[k+2]];}
+const med=a=>a.sort((x,y)=>x-y)[a.length>>1];
+function autoCrop(c){
+  const s=Math.min(1,500/Math.max(c.width,c.height)),w=Math.round(c.width*s),h=Math.round(c.height*s);
+  const t=document.createElement("canvas");t.width=w;t.height=h;const x=t.getContext("2d");x.drawImage(c,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,B=[];
+  for(let i=0;i<w;i++){B.push(px(d,w,i,0),px(d,w,i,h-1));}
+  for(let j=0;j<h;j++){B.push(px(d,w,0,j),px(d,w,w-1,j));}
+  const bg=[0,1,2].map(k=>med(B.map(p=>p[k])));
+  const R=new Array(h).fill(0),C=new Array(w).fill(0);
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const p=px(d,w,i,j);
+    if(Math.abs(p[0]-bg[0])+Math.abs(p[1]-bg[1])+Math.abs(p[2]-bg[2])>70){R[j]++;C[i]++;}
+  }
+  const f=(A,n)=>{const th=n*.03;let a=A.findIndex(v=>v>th),b=A.length-1-[...A].reverse().findIndex(v=>v>th);return [a,b];};
+  let [y0,y1]=f(R,w),[x0,x1]=f(C,h);
+  if(y0<0||x0<0||y1<=y0||x1<=x0)return c;
+  const pad=Math.round(Math.max(w,h)*.015);
+  x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w-1,x1+pad);y1=Math.min(h-1,y1+pad);
+  if((x1-x0)*(y1-y0)<w*h*.12)return c;
+  const sx=c.width/w,o=document.createElement("canvas");
+  o.width=Math.round((x1-x0)*sx);o.height=Math.round((y1-y0)*sx);
+  o.getContext("2d").drawImage(c,x0*sx,y0*sx,o.width,o.height,0,0,o.width,o.height);
+  return o;
+}
+function enhance(c,bw){
+  const x=c.getContext("2d"),im=x.getImageData(0,0,c.width,c.height),d=im.data,H=new Uint32Array(256);
+  for(let i=0;i<d.length;i+=16)H[(d[i]*.3+d[i+1]*.59+d[i+2]*.11)|0]++;
+  const tot=H.reduce((a,b)=>a+b,0);let lo=0,hi=255,acc=0;
+  for(let v=0;v<256;v++){acc+=H[v];if(acc>tot*.01){lo=v;break;}}
+  acc=0;for(let v=255;v>=0;v--){acc+=H[v];if(acc>tot*.01){hi=v;break;}}
+  if(hi-lo<30){lo=0;hi=255;}
+  const L=new Uint8ClampedArray(256);
+  for(let v=0;v<256;v++){let n=(v-lo)/(hi-lo);n=Math.min(1,Math.max(0,n));L[v]=255*Math.pow(n,.9);}
+  for(let i=0;i<d.length;i+=4){
+    if(bw){const g=L[(d[i]*.3+d[i+1]*.59+d[i+2]*.11)|0];d[i]=d[i+1]=d[i+2]=g;}
+    else{d[i]=L[d[i]];d[i+1]=L[d[i+1]];d[i+2]=L[d[i+2]];}
+  }
+  x.putImageData(im,0,0);return c;
+}
+function toCanvas(img){const c=document.createElement("canvas");c.width=img.width;c.height=img.height;c.getContext("2d").drawImage(img,0,0);return c;}
+async function loadItem(f){
+  const r=await api("action=file&id="+f.id);if(!r.ok)return [];
+  const bin=Uint8Array.from(atob(r.data),ch=>ch.charCodeAt(0));
+  if(r.mime==="application/pdf"){
+    const pdf=await pdfjsLib.getDocument({data:bin}).promise,out=[];
+    for(let n=1;n<=pdf.numPages;n++){
+      const pg=await pdf.getPage(n),vp=pg.getViewport({scale:2}),c=document.createElement("canvas");
+      c.width=vp.width;c.height=vp.height;await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+      out.push({c,pdf:true});
+    }
+    return out;
+  }
+  const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=URL.createObjectURL(new Blob([bin],{type:r.mime}));});
+  return [{c:toCanvas(img),pdf:false}];
+}
+let urls=[],tok=0;
+async function build(){
+  const my=++tok;$("prev").innerHTML="";urls=[];
+  const chosen=files.filter(f=>sel.has(f.id));
+  if(!chosen.length){$("ss").textContent="";return;}
+  $("ss").textContent="প্রসেস হচ্ছে...";
+  for(const f of chosen){
+    const items=await loadItem(f);
+    for(const it of items){
+      let c=it.c;
+      if(!it.pdf){if($("oc").checked)c=autoCrop(c);if($("oe").checked||$("ob").checked)c=enhance(c,$("ob").checked);}
+      else if($("ob").checked)c=enhance(c,true);
+      if(my!==tok)return;
+      urls.push(c.toDataURL("image/jpeg",.93));
+    }
+  }
+  urls.forEach(u=>{const i=document.createElement("img");i.src=u;$("prev").append(i);});
+  $("ss").textContent=urls.length+" টি পাতা প্রস্তুত";
+}
+["oc","oe","ob"].forEach(i=>$(i).onchange=build);
+$("go").onclick=()=>{
+  if(!urls.length){$("ss").textContent="আগে ফাইল সিলেক্ট করুন";return;}
+  const c=$("lay").value==="c",s=$("sheet");s.innerHTML="";
+  if(c){const p=document.createElement("div");p.className="pg";p.style.justifyContent="flex-start";p.style.paddingTop="15mm";
+    urls.forEach(u=>{const i=document.createElement("img");i.className="c";i.src=u;p.append(i);});s.append(p);}
+  else urls.forEach(u=>{const p=document.createElement("div");p.className="pg";const i=document.createElement("img");i.className="f";i.src=u;p.append(i);s.append(p);});
+  setTimeout(()=>window.print(),200);
+};
+$("del").onclick=async()=>{
+  if(!sel.size||!confirm("সিলেক্ট করা ফাইল ডিলিট করবেন?"))return;
+  for(const id of sel)await api("action=del&id="+id);
+  sel.clear();$("prev").innerHTML="";urls=[];refresh();
+};
+$("qr").onclick=()=>{
+  $("qbox").hidden=false;$("qc").innerHTML="";
+  new QRCode($("qc"),{text:location.href.split("#")[0],width:240,height:240});
+  setTimeout(()=>{const s=$("sheet");s.innerHTML='<div class="pg"><h1 style="font-size:28px">ফাইল পাঠাতে স্ক্যান করুন</h1></div>';
+    const im=$("qc").querySelector("img");if(im){const n=document.createElement("img");n.src=im.src;n.style.width="70mm";s.firstChild.append(n);}},300);
+};
+</script>
+</body></html>
